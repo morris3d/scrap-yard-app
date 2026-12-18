@@ -37,8 +37,6 @@
       overflow: hidden;
       overscroll-behavior: none;
       touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
       background: #26201a;
       font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #f8fafc;
@@ -630,7 +628,7 @@
       /* =========================================================================
          1. CONFIGURATION, BIOMES & SCRAP TIERS
          ========================================================================= */
-      let WORLD_SIZE = 1600;
+      let WORLD_SIZE = 2400;
       let WORLD_HALF = WORLD_SIZE / 2;
       let DEPOT_X = WORLD_HALF;
       let DEPOT_Y = WORLD_HALF;
@@ -647,7 +645,7 @@
       ];
 
       function getWorldSizeForYard(yardNum) {
-        return Math.min(4600, 1600 + (Math.max(1, yardNum) - 1) * 600);
+        return Math.min(6000, 2400 + (Math.max(1, yardNum) - 1) * 900);
       }
 
       function getYardMultiplier(yardNum) {
@@ -668,65 +666,19 @@
       ];
 
       const UPGRADE_DEFS = [
-        {
-          id: "collector",
-          icon: "\uD83D\uDD27",
-          name: "Collector Grade",
-          desc: "Unlock higher-tier scrap (Lv.1 \u2192 Lv.6)",
-          baseCost: 35,
-          costMult: 2.35,
-          maxLevel: 5
-        },
-        {
-          id: "magnet",
-          icon: "\uD83E\uDDF2",
-          name: "Magnet Radius",
-          desc: "Pull scrap from further away",
-          baseCost: 15,
-          costMult: 1.55,
-          maxLevel: 20
-        },
-        {
-          id: "capacity",
-          icon: "\uD83E\uDDFA",
-          name: "Cargo Capacity",
-          desc: "Hold more scrap before unloading",
-          baseCost: 20,
-          costMult: 1.58,
-          maxLevel: 25
-        },
-        {
-          id: "speed",
-          icon: "\u26A1",
-          name: "Rover Speed",
-          desc: "Drive faster across the yard",
-          baseCost: 25,
-          costMult: 1.62,
-          maxLevel: 18
-        },
-        {
-          id: "value",
-          icon: "\uD83D\uDCB0",
-          name: "Value Multiplier",
-          desc: "+25% sell value per scrap",
-          baseCost: 40,
-          costMult: 1.72,
-          maxLevel: 25
-        },
-        {
-          id: "drone",
-          icon: "\uD83E\uDD16",
-          name: "Auto-Drone",
-          desc: "Helper drones collect & sell unlocked scrap",
-          baseCost: 75,
-          costMult: 1.95,
-          maxLevel: 12
-        }
+        { id: "collector", icon: "\uD83D\uDD27", name: "Collector Grade", desc: "Unlock higher-tier scrap (Lv.1 \u2192 Lv.6)", baseCost: 35, costMult: 2.35, maxLevel: 5 },
+        { id: "magnet",    icon: "\uD83E\uDDF2", name: "Magnet Radius",   desc: "Pull scrap from further away",                baseCost: 15, costMult: 1.55, maxLevel: 20 },
+        { id: "capacity",  icon: "\uD83E\uDDFA", name: "Cargo Capacity",  desc: "Hold more scrap before unloading",           baseCost: 20, costMult: 1.58, maxLevel: 25 },
+        { id: "speed",     icon: "\u26A1",     name: "Rover Speed",     desc: "Drive faster across the yard",               baseCost: 25, costMult: 1.62, maxLevel: 18 },
+        { id: "value",     icon: "\uD83D\uDCB0", name: "Value Multiplier",desc: "+25% sell value per scrap",                  baseCost: 40, costMult: 1.72, maxLevel: 25 },
+        { id: "drone",     icon: "\uD83E\uDD16", name: "Auto-Drone",      desc: "Helper drones collect & sell unlocked scrap",  baseCost: 75, costMult: 1.95, maxLevel: 12 }
       ];
 
       /* =========================================================================
-          2. MOBILE WEB AUDIO SFX (iOS Safari / Android WebView Unlock)
-          ========================================================================= */
+         2. MOBILE WEB AUDIO SFX (iOS Gesture Unlock + SoundFX.unlockAudio)
+         ========================================================================= */
+      let audioUnlocked = false;
+
       const SoundFX = {
         ctx: null,
         muted: false,
@@ -749,9 +701,7 @@
             if (!ctx) return;
             if (ctx.state === "suspended" || ctx.state === "interrupted") {
               const p = ctx.resume();
-              if (p && typeof p.catch === "function") {
-                p.catch(function () {});
-              }
+              if (p && typeof p.catch === "function") p.catch(function () {});
             }
 
             const start = ctx.currentTime + (delaySec || 0);
@@ -775,100 +725,64 @@
             osc.start(start);
             osc.stop(start + dur + 0.02);
           } catch (_err) {
-            // Never crash the game loop on audio playback failures
+            // Ignore Web Audio errors in restricted views
           }
         },
 
         pickup(tierIndex) {
-          try {
-            const now = performance.now();
-            if (now - this.lastPickupTime < 45) return;
-            this.lastPickupTime = now;
-            const base = 280 + (tierIndex || 0) * 65;
-            this.tone(base, base * 1.48, 0.095, "triangle", 0.14, 0);
-          } catch (_err) {
-            // Guard pickup SFX
-          }
+          const now = performance.now();
+          if (now - this.lastPickupTime < 45) return;
+          this.lastPickupTime = now;
+          const base = 280 + (tierIndex || 0) * 65;
+          this.tone(base, base * 1.48, 0.095, "triangle", 0.14, 0);
         },
 
         sellTick(pitchStep) {
-          try {
-            const now = performance.now();
-            if (now - this.lastSellTime < 26) return;
-            this.lastSellTime = now;
-            const base = 390 + Math.min(20, pitchStep || 0) * 28;
-            this.tone(base, base * 1.35, 0.07, "triangle", 0.15, 0);
-          } catch (_err) {
-            // Guard sellTick SFX
-          }
-        },
-
-        sell() {
-          try {
-            this.tone(440, 660, 0.11, "triangle", 0.16, 0);
-            this.tone(660, 880, 0.14, "sine", 0.15, 0.06);
-          } catch (_err) {
-            // Guard sell SFX
-          }
+          const now = performance.now();
+          if (now - this.lastSellTime < 26) return;
+          this.lastSellTime = now;
+          const base = 390 + Math.min(20, pitchStep || 0) * 28;
+          this.tone(base, base * 1.35, 0.07, "triangle", 0.15, 0);
         },
 
         upgrade() {
-          try {
-            this.tone(330, 495, 0.11, "triangle", 0.18, 0);
-            this.tone(495, 740, 0.15, "triangle", 0.18, 0.07);
-          } catch (_err) {
-            // Guard upgrade SFX
-          }
+          this.tone(330, 495, 0.11, "triangle", 0.18, 0);
+          this.tone(495, 740, 0.15, "triangle", 0.18, 0.07);
         },
 
         clearYard() {
-          try {
-            const notes = [523.25, 659.25, 783.99, 1046.5];
-            notes.forEach((n, idx) => {
-              this.tone(n, n * 1.04, 0.24, "triangle", 0.2, idx * 0.09);
-            });
-          } catch (_err) {
-            // Guard clearYard SFX
-          }
+          const notes = [523.25, 659.25, 783.99, 1046.5];
+          notes.forEach((n, idx) => {
+            this.tone(n, n * 1.04, 0.24, "triangle", 0.2, idx * 0.09);
+          });
         },
 
         yardCleared() {
           this.clearYard();
         },
 
-        denied() {
-          try {
-            this.tone(190, 140, 0.12, "sawtooth", 0.12, 0);
-          } catch (_err) {
-            // Guard denied SFX
-          }
-        },
-
         muteToggle(isUnmuted) {
-          try {
-            if (isUnmuted) {
-              this.tone(660, 880, 0.12, "sine", 0.22, 0);
-            }
-          } catch (_err) {
-            // Guard muteToggle SFX
+          if (isUnmuted) {
+            this.tone(660, 880, 0.12, "sine", 0.22, 0);
           }
         }
       };
 
-      let audioUnlocked = false;
       function unlockAudioOnce() {
         if (audioUnlocked) return;
-
         try {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
           const ctx = new AudioCtx();
           SoundFX.ctx = ctx;
-
-          ctx.resume();
+          if (ctx.state === "suspended") {
+            const p = ctx.resume();
+            if (p && typeof p.catch === "function") p.catch(function () {});
+          }
 
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = 'sine';
+          osc.type = "sine";
           osc.frequency.value = 440;
           gain.gain.value = 0.01;
           osc.connect(gain);
@@ -877,20 +791,21 @@
           osc.stop(ctx.currentTime + 0.1);
 
           audioUnlocked = true;
-          document.removeEventListener('touchstart', unlockAudioOnce, true);
-          document.removeEventListener('pointerdown', unlockAudioOnce, true);
-          document.removeEventListener('click', unlockAudioOnce, true);
+          SoundFX.unlocked = true;
+          document.removeEventListener("touchstart", unlockAudioOnce, true);
+          document.removeEventListener("pointerdown", unlockAudioOnce, true);
+          document.removeEventListener("click", unlockAudioOnce, true);
         } catch (_err) {
-          // leave audioUnlocked=false, listeners stay attached for retry
+          // Keep listeners attached to retry on next gesture
         }
       }
 
-      document.addEventListener('touchstart', unlockAudioOnce, { passive: true, capture: true });
-      document.addEventListener('pointerdown', unlockAudioOnce, { passive: true, capture: true });
-      document.addEventListener('click', unlockAudioOnce, { passive: true, capture: true });
+      document.addEventListener("touchstart", unlockAudioOnce, { passive: true, capture: true });
+      document.addEventListener("pointerdown", unlockAudioOnce, { passive: true, capture: true });
+      document.addEventListener("click", unlockAudioOnce, { passive: true, capture: true });
 
       /* =========================================================================
-         3. DECOUPLED SAVE MANAGER
+         3. SAVE MANAGER & GAME STATE
          ========================================================================= */
       const SaveManager = {
         load() {
@@ -904,36 +819,22 @@
         save(payload) {
           try {
             window.localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
-          } catch (_err) {
-            // Ignore storage errors
-          }
+          } catch (_err) {}
         },
         clear() {
           try {
             window.localStorage.removeItem(SAVE_KEY);
-          } catch (_err) {
-            // Ignore clear errors
-          }
+          } catch (_err) {}
         }
       };
 
-      /* =========================================================================
-         4. GAME STATE & DERIVED STATS
-         ========================================================================= */
       const state = {
         cash: 0,
         yardNumber: 1,
         prestigeMult: 1,
         mapSeed: 1337,
         muted: false,
-        upgrades: {
-          collector: 0,
-          magnet: 0,
-          capacity: 0,
-          speed: 0,
-          value: 0,
-          drone: 0
-        },
+        upgrades: { collector: 0, magnet: 0, capacity: 0, speed: 0, value: 0, drone: 0 },
         clearedIndices: [],
         clearedSet: new Set(),
         scrap: [],
@@ -943,60 +844,26 @@
         lastLockHintAt: 0,
         dirtySave: false,
         lastSaveTime: 0,
-
-        player: {
-          x: 800,
-          y: 955,
-          vx: 0,
-          vy: 0,
-          angle: -Math.PI / 2,
-          radius: 16,
-          bag: []
-        },
-
+        player: { x: 1200, y: 1355, vx: 0, vy: 0, angle: -Math.PI / 2, radius: 16, bag: [] },
         sellTimer: 0,
         sellPitchStep: 0,
         depotPulse: 0,
         flyingScrap: [],
-
-        camera: {
-          x: 800,
-          y: 900,
-          shake: 0
-        },
-
-        joystick: {
-          active: false,
-          pointerId: null,
-          originX: 0,
-          originY: 0,
-          currX: 0,
-          currY: 0,
-          dx: 0,
-          dy: 0,
-          maxRadius: 52
-        },
-
-        keys: {
-          up: false,
-          down: false,
-          left: false,
-          right: false
-        },
-
+        camera: { x: 1200, y: 1300, shake: 0 },
+        joystick: { active: false, pointerId: null, originX: 0, originY: 0, currX: 0, currY: 0, dx: 0, dy: 0, maxRadius: 52 },
+        keys: { up: false, down: false, left: false, right: false },
         drones: [],
         particles: [],
         floatingTexts: []
       };
 
       function getCollectorGrade() {
-        const raw = Number(state.upgrades.collector);
-        const lvl = Number.isFinite(raw) ? Math.floor(raw) : 0;
+        const lvl = Number.isFinite(Number(state.upgrades.collector)) ? Math.floor(Number(state.upgrades.collector)) : 0;
         return Math.max(1, Math.min(6, 1 + lvl));
       }
 
       function getMagnetRadius() {
-        return 62 + (Number(state.upgrades.magnet) || 0) * 18;
+        return 36 + (Number(state.upgrades.magnet) || 0) * 10;
       }
 
       function getBagCapacity() {
@@ -1008,8 +875,7 @@
       }
 
       function getValueMultiplier() {
-        const upgradeMult = 1 + (Number(state.upgrades.value) || 0) * 0.25;
-        return upgradeMult * state.prestigeMult;
+        return (1 + (Number(state.upgrades.value) || 0) * 0.25) * state.prestigeMult;
       }
 
       function getUpgradeCost(def) {
@@ -1021,9 +887,7 @@
         let count = 0;
         for (const def of UPGRADE_DEFS) {
           const lvl = Math.max(0, Number(state.upgrades[def.id]) || 0);
-          if (lvl < def.maxLevel && state.cash >= getUpgradeCost(def)) {
-            count++;
-          }
+          if (lvl < def.maxLevel && state.cash >= getUpgradeCost(def)) count++;
         }
         return count;
       }
@@ -1048,7 +912,7 @@
       }
 
       /* =========================================================================
-         5. DPR-SAFE CANVAS SIZING & GROUND TILE
+         4. CANVAS, GROUND TILE & MAP GENERATION
          ========================================================================= */
       const canvas = document.getElementById("gameCanvas");
       const ctx = canvas.getContext("2d");
@@ -1093,7 +957,6 @@
         viewW = Math.max(1, rect.width || window.innerWidth);
         viewH = Math.max(1, rect.height || window.innerHeight);
         dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-
         const targetW = Math.floor(viewW * dpr);
         const targetH = Math.floor(viewH * dpr);
         if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -1108,9 +971,6 @@
       });
       resizeCanvas();
 
-      /* =========================================================================
-         6. EXPANDING YARDS & PROCEDURAL SCRAP GENERATION
-         ========================================================================= */
       function applyWorldSize() {
         WORLD_SIZE = getWorldSizeForYard(state.yardNumber);
         WORLD_HALF = WORLD_SIZE / 2;
@@ -1123,9 +983,8 @@
       function generateScrapMap() {
         const rng = mulberry32(state.mapSeed + state.yardNumber * 9973);
         const items = [];
-
-        const areaRatio = Math.pow(WORLD_SIZE / 1600, 1.32);
-        const baseCounts = [220, 180, 140, 100, 65, 34];
+        const areaRatio = Math.pow(WORLD_SIZE / 2400, 1.25);
+        const baseCounts = [320, 260, 200, 145, 95, 50];
         const maxDistAllowed = WORLD_HALF - FENCE_PAD - 36;
 
         let index = 0;
@@ -1139,12 +998,8 @@
           for (let i = 0; i < count; i++) {
             const angle = rng() * Math.PI * 2;
             const r = minR + rng() * (maxR - minR);
-            let x = DEPOT_X + Math.cos(angle) * r;
-            let y = DEPOT_Y + Math.sin(angle) * r;
-
-            x = Math.max(FENCE_PAD + 24, Math.min(WORLD_SIZE - FENCE_PAD - 24, x));
-            y = Math.max(FENCE_PAD + 24, Math.min(WORLD_SIZE - FENCE_PAD - 24, y));
-
+            const x = Math.max(FENCE_PAD + 24, Math.min(WORLD_SIZE - FENCE_PAD - 24, DEPOT_X + Math.cos(angle) * r));
+            const y = Math.max(FENCE_PAD + 24, Math.min(WORLD_SIZE - FENCE_PAD - 24, DEPOT_Y + Math.sin(angle) * r));
             if (Math.hypot(x - DEPOT_X, y - DEPOT_Y) < DEPOT_RADIUS + 48) continue;
 
             items.push({
@@ -1196,22 +1051,16 @@
             angle
           });
         }
-        if (state.drones.length > desired) {
-          state.drones.length = desired;
-        }
+        if (state.drones.length > desired) state.drones.length = desired;
       }
 
-      /* =========================================================================
-         7. PARTICLES & FLOATING TEXT
-         ========================================================================= */
       function spawnParticles(x, y, color, count) {
         for (let i = 0; i < count; i++) {
           if (state.particles.length > 260) state.particles.shift();
           const a = Math.random() * Math.PI * 2;
           const spd = 45 + Math.random() * 125;
           state.particles.push({
-            x,
-            y,
+            x, y,
             vx: Math.cos(a) * spd,
             vy: Math.sin(a) * spd,
             size: 2.5 + Math.random() * 3.5,
@@ -1224,19 +1073,11 @@
 
       function addFloatingText(x, y, text, color) {
         if (state.floatingTexts.length > 60) state.floatingTexts.shift();
-        state.floatingTexts.push({
-          x,
-          y,
-          vy: -42,
-          text,
-          color: color || "#4ade80",
-          life: 0.85,
-          maxLife: 0.85
-        });
+        state.floatingTexts.push({ x, y, vy: -42, text, color: color || "#4ade80", life: 0.85, maxLife: 0.85 });
       }
 
       /* =========================================================================
-         8. CONTROLS: FLOATING VIRTUAL JOYSTICK + WASD / ARROWS
+         5. INPUT & SIMULATION
          ========================================================================= */
       function isUiTarget(target) {
         return Boolean(target && target.closest && target.closest("button, .drawer-sheet, .modal-card"));
@@ -1247,7 +1088,6 @@
         e.preventDefault();
         SoundFX.unlockAudio();
         if (state.joystick.active) return;
-
         state.joystick.active = true;
         state.joystick.pointerId = e.pointerId;
         state.joystick.originX = e.clientX;
@@ -1258,30 +1098,24 @@
         state.joystick.dy = 0;
       });
 
-      window.addEventListener(
-        "pointermove",
-        function (e) {
-          if (!state.joystick.active || e.pointerId !== state.joystick.pointerId) return;
-          e.preventDefault();
-          state.joystick.currX = e.clientX;
-          state.joystick.currY = e.clientY;
-
-          const rawDx = e.clientX - state.joystick.originX;
-          const rawDy = e.clientY - state.joystick.originY;
-          const dist = Math.hypot(rawDx, rawDy);
-          const maxR = state.joystick.maxRadius;
-
-          if (dist > 0.001) {
-            const clamped = Math.min(dist, maxR);
-            state.joystick.dx = (rawDx / dist) * (clamped / maxR);
-            state.joystick.dy = (rawDy / dist) * (clamped / maxR);
-          } else {
-            state.joystick.dx = 0;
-            state.joystick.dy = 0;
-          }
-        },
-        { passive: false }
-      );
+      window.addEventListener("pointermove", function (e) {
+        if (!state.joystick.active || e.pointerId !== state.joystick.pointerId) return;
+        e.preventDefault();
+        state.joystick.currX = e.clientX;
+        state.joystick.currY = e.clientY;
+        const rawDx = e.clientX - state.joystick.originX;
+        const rawDy = e.clientY - state.joystick.originY;
+        const dist = Math.hypot(rawDx, rawDy);
+        const maxR = state.joystick.maxRadius;
+        if (dist > 0.001) {
+          const clamped = Math.min(dist, maxR);
+          state.joystick.dx = (rawDx / dist) * (clamped / maxR);
+          state.joystick.dy = (rawDy / dist) * (clamped / maxR);
+        } else {
+          state.joystick.dx = 0;
+          state.joystick.dy = 0;
+        }
+      }, { passive: false });
 
       function releaseJoystick(e) {
         if (!state.joystick.active) return;
@@ -1294,60 +1128,29 @@
 
       window.addEventListener("pointerup", releaseJoystick);
       window.addEventListener("pointercancel", releaseJoystick);
-      window.addEventListener(
-        "touchmove",
-        function (e) {
-          if (state.joystick.active) e.preventDefault();
-        },
-        { passive: false }
-      );
+      window.addEventListener("touchmove", function (e) {
+        if (state.joystick.active) e.preventDefault();
+      }, { passive: false });
 
       window.addEventListener("keydown", function (e) {
         SoundFX.unlockAudio();
         switch (e.key.toLowerCase()) {
-          case "w":
-          case "arrowup":
-            state.keys.up = true;
-            break;
-          case "s":
-          case "arrowdown":
-            state.keys.down = true;
-            break;
-          case "a":
-          case "arrowleft":
-            state.keys.left = true;
-            break;
-          case "d":
-          case "arrowright":
-            state.keys.right = true;
-            break;
+          case "w": case "arrowup": state.keys.up = true; break;
+          case "s": case "arrowdown": state.keys.down = true; break;
+          case "a": case "arrowleft": state.keys.left = true; break;
+          case "d": case "arrowright": state.keys.right = true; break;
         }
       });
 
       window.addEventListener("keyup", function (e) {
         switch (e.key.toLowerCase()) {
-          case "w":
-          case "arrowup":
-            state.keys.up = false;
-            break;
-          case "s":
-          case "arrowdown":
-            state.keys.down = false;
-            break;
-          case "a":
-          case "arrowleft":
-            state.keys.left = false;
-            break;
-          case "d":
-          case "arrowright":
-            state.keys.right = false;
-            break;
+          case "w": case "arrowup": state.keys.up = false; break;
+          case "s": case "arrowdown": state.keys.down = false; break;
+          case "a": case "arrowleft": state.keys.left = false; break;
+          case "d": case "arrowright": state.keys.right = false; break;
         }
       });
 
-      /* =========================================================================
-         9. SIMULATION UPDATE (MOVEMENT, RAPID ONE-BY-ONE SELLING, MAGNET, DRONES)
-         ========================================================================= */
       function sellBagItems(bagArray, sellX, sellY) {
         if (!bagArray || bagArray.length === 0) return 0;
         const mult = getValueMultiplier();
@@ -1368,7 +1171,6 @@
       function sellSinglePlayerItem() {
         const p = state.player;
         if (!p.bag || p.bag.length === 0) return 0;
-
         const tierIdx = p.bag.pop();
         const tier = SCRAP_TIERS[tierIdx] || SCRAP_TIERS[0];
         const earned = Math.max(1, Math.round(tier.value * getValueMultiplier()));
@@ -1392,12 +1194,7 @@
         });
 
         spawnParticles(DEPOT_X, DEPOT_Y, tier.color, 3);
-        addFloatingText(
-          DEPOT_X + (Math.random() - 0.5) * 44,
-          DEPOT_Y - 24 - Math.random() * 14,
-          "+" + formatMoney(earned),
-          "#4ade80"
-        );
+        addFloatingText(DEPOT_X + (Math.random() - 0.5) * 44, DEPOT_Y - 24 - Math.random() * 14, "+" + formatMoney(earned), "#4ade80");
         SoundFX.sellTick(state.sellPitchStep);
         return earned;
       }
@@ -1413,17 +1210,12 @@
           ix = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
           iy = (state.keys.down ? 1 : 0) - (state.keys.up ? 1 : 0);
           const kLen = Math.hypot(ix, iy);
-          if (kLen > 0) {
-            ix /= kLen;
-            iy /= kLen;
-          }
+          if (kLen > 0) { ix /= kLen; iy /= kLen; }
         }
 
-        const targetVx = ix * speed;
-        const targetVy = iy * speed;
         const accel = Math.min(1, dt * 12);
-        p.vx += (targetVx - p.vx) * accel;
-        p.vy += (targetVy - p.vy) * accel;
+        p.vx += (ix * speed - p.vx) * accel;
+        p.vy += (iy * speed - p.vy) * accel;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
 
@@ -1440,7 +1232,6 @@
           p.angle += diff * Math.min(1, dt * 14);
         }
 
-        // Rapid one-by-one Crusher Depot selling
         const distDepot = Math.hypot(p.x - DEPOT_X, p.y - DEPOT_Y);
         if (distDepot < DEPOT_RADIUS && p.bag.length > 0) {
           state.sellTimer -= dt;
@@ -1448,8 +1239,7 @@
           while (state.sellTimer <= 0 && p.bag.length > 0 && sellsThisFrame < 5) {
             sellSinglePlayerItem();
             sellsThisFrame++;
-            const interval = p.bag.length > 70 ? 0.014 : p.bag.length > 30 ? 0.025 : 0.045;
-            state.sellTimer += interval;
+            state.sellTimer += p.bag.length > 70 ? 0.014 : p.bag.length > 30 ? 0.025 : 0.045;
           }
           if (state.sellTimer < -0.05) state.sellTimer = 0;
         } else {
@@ -1457,26 +1247,20 @@
           if (p.bag.length === 0) state.sellPitchStep = 0;
         }
 
-        if (state.depotPulse > 0) {
-          state.depotPulse = Math.max(0, state.depotPulse - dt * 6.5);
-        }
+        if (state.depotPulse > 0) state.depotPulse = Math.max(0, state.depotPulse - dt * 6.5);
 
         for (let i = state.flyingScrap.length - 1; i >= 0; i--) {
-          const fs = state.flyingScrap[i];
-          fs.progress += dt / fs.duration;
-          if (fs.progress >= 1) {
-            state.flyingScrap.splice(i, 1);
-          }
+          state.flyingScrap[i].progress += dt / state.flyingScrap[i].duration;
+          if (state.flyingScrap[i].progress >= 1) state.flyingScrap.splice(i, 1);
         }
 
-        // Player magnet collection (gated by Collector Grade)
         const magRadius = getMagnetRadius();
         const cap = getBagCapacity();
         const nowMs = performance.now();
 
         if (p.bag.length < cap) {
           const magSq = magRadius * magRadius;
-          const hintSq = magRadius * 0.72 * (magRadius * 0.72);
+          const hintSq = Math.pow(magRadius * 0.72, 2);
           for (let i = 0; i < state.scrap.length; i++) {
             const s = state.scrap[i];
             if (!s || s.collected) continue;
@@ -1494,14 +1278,13 @@
                 }
                 continue;
               }
-
               s.pulling = true;
               const dist = Math.max(1, Math.sqrt(distSq));
               const pullSpeed = 290 + (1 - dist / magRadius) * 260;
               s.x += (dx / dist) * pullSpeed * dt;
               s.y += (dy / dist) * pullSpeed * dt;
 
-              if (dist < 22) {
+              if (dist < 18) {
                 p.bag.push(s.tier);
                 markScrapCollected(s);
                 spawnParticles(s.x, s.y, tier.color, 5);
@@ -1515,13 +1298,11 @@
           }
         }
 
-        // Auto-Drones (only collect unlocked scrap)
         const droneCap = Math.max(6, Math.floor(cap * 0.45));
         const droneSpeed = speed * 0.85;
         for (let i = 0; i < state.drones.length; i++) {
           const d = state.drones[i];
           if (d.bag.length >= droneCap) d.returning = true;
-
           if (d.returning) {
             const dx = DEPOT_X - d.x;
             const dy = DEPOT_Y - d.y;
@@ -1546,15 +1327,11 @@
                 const tDef = s ? SCRAP_TIERS[s.tier] : null;
                 if (!s || s.collected || !tDef || tDef.reqGrade > playerGrade) continue;
                 const dd = (s.x - d.x) * (s.x - d.x) + (s.y - d.y) * (s.y - d.y);
-                if (dd < bestDist) {
-                  bestDist = dd;
-                  best = s;
-                }
+                if (dd < bestDist) { bestDist = dd; best = s; }
               }
               d.target = best;
               if (!best && d.bag.length > 0) d.returning = true;
             }
-
             if (d.target && !d.target.collected) {
               const dx = d.target.x - d.x;
               const dy = d.target.y - d.y;
@@ -1575,39 +1352,26 @@
           }
         }
 
-        // Smooth camera follow
         const lerp = Math.min(1, dt * 8.5);
         state.camera.x += (p.x - state.camera.x) * lerp;
         state.camera.y += (p.y - state.camera.y) * lerp;
-        if (state.camera.shake > 0) {
-          state.camera.shake = Math.max(0, state.camera.shake - dt * 24);
-        }
+        if (state.camera.shake > 0) state.camera.shake = Math.max(0, state.camera.shake - dt * 24);
 
-        // Particles & floating text
         for (let i = state.particles.length - 1; i >= 0; i--) {
           const pt = state.particles[i];
-          pt.x += pt.vx * dt;
-          pt.y += pt.vy * dt;
-          pt.vx *= 0.92;
-          pt.vy *= 0.92;
-          pt.life -= dt;
+          pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vx *= 0.92; pt.vy *= 0.92; pt.life -= dt;
           if (pt.life <= 0) state.particles.splice(i, 1);
         }
-
         for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
           const ft = state.floatingTexts[i];
-          ft.y += ft.vy * dt;
-          ft.life -= dt;
+          ft.y += ft.vy * dt; ft.life -= dt;
           if (ft.life <= 0) state.floatingTexts.splice(i, 1);
         }
-
-        if (state.dirtySave && performance.now() - state.lastSaveTime > 2000) {
-          persistGame();
-        }
+        if (state.dirtySave && performance.now() - state.lastSaveTime > 2000) persistGame();
       }
 
       /* =========================================================================
-         10. RENDERING
+         6. RENDERING
          ========================================================================= */
       function drawScrapItem(s, playerGrade) {
         const tier = SCRAP_TIERS[s.tier];
@@ -1617,18 +1381,14 @@
 
         ctx.save();
         ctx.translate(s.x, s.y);
-
         if (locked) {
           ctx.globalAlpha = 0.46;
           ctx.strokeStyle = "rgba(248, 113, 113, 0.78)";
           ctx.lineWidth = 1.6;
           ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx.beginPath(); ctx.arc(0, 0, r + 5, 0, Math.PI * 2); ctx.stroke();
           ctx.setLineDash([]);
         }
-
         ctx.rotate(s.rot);
         ctx.fillStyle = tier.color;
         ctx.strokeStyle = tier.stroke;
@@ -1638,65 +1398,26 @@
           ctx.beginPath();
           for (let k = 0; k < 6; k++) {
             const a = (k * Math.PI) / 3;
-            const px = Math.cos(a) * r;
-            const py = Math.sin(a) * r;
-            if (k === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
+            if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
           }
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          ctx.closePath(); ctx.fill(); ctx.stroke();
         } else if (tier.shape === "can" || tier.shape === "door") {
-          ctx.beginPath();
-          ctx.roundRect(-r, -r * 0.72, r * 2, r * 1.44, 3);
-          ctx.fill();
-          ctx.stroke();
+          ctx.beginPath(); ctx.roundRect(-r, -r * 0.72, r * 2, r * 1.44, 3); ctx.fill(); ctx.stroke();
         } else if (tier.shape === "coil") {
-          ctx.beginPath();
-          ctx.arc(0, 0, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "rgba(255,255,255,0.22)";
-          ctx.beginPath();
-          ctx.arc(-2, -2, r * 0.42, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         } else if (tier.shape === "engine") {
-          ctx.beginPath();
-          ctx.roundRect(-r, -r * 0.85, r * 2, r * 1.7, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#fde047";
-          ctx.fillRect(-r * 0.45, -r * 0.35, r * 0.9, r * 0.7);
+          ctx.beginPath(); ctx.roundRect(-r, -r * 0.85, r * 2, r * 1.7, 4); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#fde047"; ctx.fillRect(-r * 0.45, -r * 0.35, r * 0.9, r * 0.7);
         } else {
-          ctx.beginPath();
-          ctx.moveTo(0, -r * 1.15);
-          ctx.lineTo(r, 0);
-          ctx.lineTo(0, r * 1.15);
-          ctx.lineTo(-r, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, -r * 1.15); ctx.lineTo(r, 0); ctx.lineTo(0, r * 1.15); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
         }
         ctx.restore();
-
-        if (locked) {
-          ctx.save();
-          ctx.font = "800 9px system-ui, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-          ctx.beginPath();
-          ctx.roundRect(s.x - 13, s.y - r - 16, 26, 12, 4);
-          ctx.fill();
-          ctx.fillStyle = "#fca5a5";
-          ctx.fillText("Lv" + tier.reqGrade, s.x, s.y - r - 7);
-          ctx.restore();
-        }
       }
 
       function render() {
         resizeCanvas();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
         const biome = getBiomeForYard(state.yardNumber);
         ctx.fillStyle = "#26201a";
         ctx.fillRect(0, 0, viewW, viewH);
@@ -1708,25 +1429,15 @@
 
         ctx.save();
         ctx.translate(-camLeft, -camTop);
+        ctx.fillStyle = groundPattern || biome.base;
+        ctx.fillRect(0, 0, WORLD_SIZE, WORLD_SIZE);
 
-        if (groundPattern) {
-          ctx.fillStyle = groundPattern;
-          ctx.fillRect(0, 0, WORLD_SIZE, WORLD_SIZE);
-        } else {
-          ctx.fillStyle = biome.base;
-          ctx.fillRect(0, 0, WORLD_SIZE, WORLD_SIZE);
-        }
-
-        // Zone rings
         ctx.strokeStyle = "rgba(255, 224, 178, 0.08)";
         ctx.lineWidth = 3;
         [0.34, 0.62, 0.86].forEach((pct) => {
-          ctx.beginPath();
-          ctx.arc(DEPOT_X, DEPOT_Y, (WORLD_HALF - FENCE_PAD) * pct, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx.beginPath(); ctx.arc(DEPOT_X, DEPOT_Y, (WORLD_HALF - FENCE_PAD) * pct, 0, Math.PI * 2); ctx.stroke();
         });
 
-        // Boundary fence
         ctx.strokeStyle = "#78716c";
         ctx.lineWidth = 10;
         ctx.strokeRect(FENCE_PAD, FENCE_PAD, WORLD_SIZE - FENCE_PAD * 2, WORLD_SIZE - FENCE_PAD * 2);
@@ -1736,186 +1447,97 @@
         ctx.strokeRect(FENCE_PAD, FENCE_PAD, WORLD_SIZE - FENCE_PAD * 2, WORLD_SIZE - FENCE_PAD * 2);
         ctx.setLineDash([]);
 
-        // Crusher Depot
         const p = state.player;
         const hasCargo = p.bag.length > 0;
         ctx.save();
         ctx.translate(DEPOT_X, DEPOT_Y);
-
         ctx.fillStyle = hasCargo ? "rgba(34, 197, 94, 0.14)" : "rgba(245, 158, 11, 0.10)";
         ctx.strokeStyle = hasCargo ? "#4ade80" : "rgba(245, 158, 11, 0.55)";
         ctx.lineWidth = 3;
         ctx.setLineDash([10, 8]);
-        ctx.beginPath();
-        ctx.arc(0, 0, DEPOT_RADIUS, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, DEPOT_RADIUS, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.setLineDash([]);
 
         const pulseScale = 1 + state.depotPulse * 0.045;
-        ctx.save();
-        ctx.scale(pulseScale, pulseScale);
-        ctx.fillStyle = "#334155";
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(-56, -46, 112, 92, 16);
-        ctx.fill();
-        ctx.stroke();
-
+        ctx.save(); ctx.scale(pulseScale, pulseScale);
+        ctx.fillStyle = "#334155"; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(-56, -46, 112, 92, 16); ctx.fill(); ctx.stroke();
         ctx.fillStyle = "#f59e0b";
-        for (let r = -26; r <= 20; r += 15) {
-          ctx.fillRect(-38, r, 76, 7);
-        }
+        for (let r = -26; r <= 20; r += 15) ctx.fillRect(-38, r, 76, 7);
         ctx.restore();
 
-        ctx.font = "800 12px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#f8fafc";
+        ctx.font = "800 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#f8fafc";
         ctx.fillText("CRUSHER DEPOT", 0, 62);
-        ctx.font = "700 10px system-ui, sans-serif";
-        ctx.fillStyle = hasCargo ? "#4ade80" : "#fcd34d";
+        ctx.font = "700 10px system-ui, sans-serif"; ctx.fillStyle = hasCargo ? "#4ade80" : "#fcd34d";
         ctx.fillText(hasCargo ? "DRIVE IN TO SELL" : "DROP-OFF ZONE", 0, 77);
         ctx.restore();
 
-        // Viewport-culled scrap
         const playerGrade = getCollectorGrade();
         const pad = 42;
-        const minX = camLeft - pad;
-        const maxX = camLeft + viewW + pad;
-        const minY = camTop - pad;
-        const maxY = camTop + viewH + pad;
-
         for (let i = 0; i < state.scrap.length; i++) {
           const s = state.scrap[i];
           if (!s || s.collected) continue;
-          if (s.x < minX || s.x > maxX || s.y < minY || s.y > maxY) continue;
+          if (s.x < camLeft - pad || s.x > camLeft + viewW + pad || s.y < camTop - pad || s.y > camTop + viewH + pad) continue;
           drawScrapItem(s, playerGrade);
         }
 
-        // Auto-Drones
         for (let i = 0; i < state.drones.length; i++) {
           const d = state.drones[i];
-          ctx.save();
-          ctx.translate(d.x, d.y);
-          ctx.rotate(d.angle);
-          ctx.fillStyle = "#38bdf8";
-          ctx.strokeStyle = "#0f172a";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, 10, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#e0f2fe";
-          ctx.fillRect(4, -3, 6, 6);
+          ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.angle);
+          ctx.fillStyle = "#38bdf8"; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.restore();
         }
 
-        // Magnet radius ring
         const magRadius = getMagnetRadius();
         ctx.save();
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 6]);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, magRadius, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.25)"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]);
+        ctx.beginPath(); ctx.arc(p.x, p.y, magRadius, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
 
-        // Player Scrap Rover
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.angle);
-
-        ctx.fillStyle = "rgba(0,0,0,0.35)";
-        ctx.beginPath();
-        ctx.roundRect(-17, -12, 34, 26, 7);
-        ctx.fill();
-
-        ctx.fillStyle = "#f59e0b";
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-16, -14, 32, 28, 7);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = "#0f172a";
-        ctx.beginPath();
-        ctx.roundRect(-6, -9, 13, 18, 4);
-        ctx.fill();
-
-        ctx.fillStyle = "#38bdf8";
-        ctx.fillRect(12, -8, 4, 16);
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+        ctx.fillStyle = "#f59e0b"; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.roundRect(-16, -14, 32, 28, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.roundRect(-6, -9, 13, 18, 4); ctx.fill();
+        ctx.fillStyle = "#38bdf8"; ctx.fillRect(12, -8, 4, 16);
         ctx.restore();
 
-        // Flying scrap pieces arcing into the Crusher Depot
         for (let i = 0; i < state.flyingScrap.length; i++) {
           const fs = state.flyingScrap[i];
           const t = Math.min(1, fs.progress);
           const ease = 1 - Math.pow(1 - t, 3);
           const x = fs.startX + (fs.endX - fs.startX) * ease;
           const y = fs.startY + (fs.endY - fs.startY) * ease - Math.sin(t * Math.PI) * 26;
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.fillStyle = fs.color;
-          ctx.strokeStyle = fs.stroke;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(0, 0, fs.radius * (1 - t * 0.3), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
+          ctx.save(); ctx.translate(x, y); ctx.fillStyle = fs.color; ctx.strokeStyle = fs.stroke; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(0, 0, fs.radius * (1 - t * 0.3), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
         }
 
-        // Particles
         for (let i = 0; i < state.particles.length; i++) {
           const pt = state.particles[i];
-          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-          ctx.fillStyle = pt.color;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife); ctx.fillStyle = pt.color;
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
         }
         ctx.globalAlpha = 1;
 
-        // Floating popups
-        ctx.font = "800 13px system-ui, sans-serif";
-        ctx.textAlign = "center";
+        ctx.font = "800 13px system-ui, sans-serif"; ctx.textAlign = "center";
         for (let i = 0; i < state.floatingTexts.length; i++) {
           const ft = state.floatingTexts[i];
           ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-          ctx.fillStyle = "#090d16";
-          ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
-          ctx.fillStyle = ft.color;
-          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.fillStyle = "#090d16"; ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+          ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y);
         }
         ctx.globalAlpha = 1;
-
         ctx.restore();
 
-        // Virtual joystick in screen space
         if (state.joystick.active) {
           const j = state.joystick;
           const knobX = j.originX + j.dx * j.maxRadius;
           const knobY = j.originY + j.dy * j.maxRadius;
-
           ctx.save();
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
-          ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(j.originX, j.originY, j.maxRadius, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = "rgba(245, 158, 11, 0.78)";
-          ctx.strokeStyle = "#fef3c7";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(knobX, knobY, 18, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.28)"; ctx.fillStyle = "rgba(255, 255, 255, 0.06)"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(j.originX, j.originY, j.maxRadius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "rgba(245, 158, 11, 0.78)"; ctx.strokeStyle = "#fef3c7";
+          ctx.beginPath(); ctx.arc(knobX, knobY, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.restore();
         }
 
@@ -1928,7 +1550,6 @@
         mctx.clearRect(0, 0, mw, mh);
         mctx.fillStyle = "#181512";
         mctx.fillRect(0, 0, mw, mh);
-
         const scale = mw / WORLD_SIZE;
         const step = state.scrap.length > 900 ? 3 : 2;
         for (let i = 0; i < state.scrap.length; i += step) {
@@ -1939,20 +1560,12 @@
           mctx.fillStyle = tier.color;
           mctx.fillRect(s.x * scale - 1, s.y * scale - 1, 2.2, 2.2);
         }
-
-        mctx.fillStyle = "#f59e0b";
-        mctx.beginPath();
-        mctx.arc(DEPOT_X * scale, DEPOT_Y * scale, 4, 0, Math.PI * 2);
-        mctx.fill();
-
-        mctx.fillStyle = "#38bdf8";
-        mctx.beginPath();
-        mctx.arc(state.player.x * scale, state.player.y * scale, 3.5, 0, Math.PI * 2);
-        mctx.fill();
+        mctx.fillStyle = "#f59e0b"; mctx.beginPath(); mctx.arc(DEPOT_X * scale, DEPOT_Y * scale, 4, 0, Math.PI * 2); mctx.fill();
+        mctx.fillStyle = "#38bdf8"; mctx.beginPath(); mctx.arc(state.player.x * scale, state.player.y * scale, 3.5, 0, Math.PI * 2); mctx.fill();
       }
 
       /* =========================================================================
-         11. HUD, IN-PLACE UPGRADES DRAWER, MODALS & PERSISTENCE
+         7. HUD, SHOP, MODALS & PERSISTENCE
          ========================================================================= */
       const elCash = document.getElementById("hudCash");
       const elMult = document.getElementById("hudMult");
@@ -1965,7 +1578,6 @@
       const elUpgradeList = document.getElementById("upgradeList");
       const elShopSubtitle = document.getElementById("shopSubtitle");
       const elHint = document.getElementById("controlHint");
-
       const shopRowRefs = {};
 
       let toastTimer = null;
@@ -1974,53 +1586,32 @@
         el.textContent = msg;
         el.classList.add("show");
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-          el.classList.remove("show");
-        }, 2100);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2100);
       }
 
       function updateHUD() {
-        try {
-          const cap = getBagCapacity();
-          const bagLen = state.player.bag.length;
-          const pctCleared =
-            state.totalScrap > 0 ? Math.min(100, (state.clearedCount / state.totalScrap) * 100) : 0;
+        const cap = getBagCapacity();
+        const bagLen = state.player.bag.length;
+        const pctCleared = state.totalScrap > 0 ? Math.min(100, (state.clearedCount / state.totalScrap) * 100) : 0;
+        elCash.textContent = formatMoney(state.cash);
+        elMult.textContent = "\u00d7" + state.prestigeMult.toFixed(1);
+        elYard.textContent = "Yard #" + state.yardNumber;
+        elBagText.textContent = bagLen + "/" + cap;
+        elBagBar.style.width = Math.min(100, (bagLen / Math.max(1, cap)) * 100) + "%";
+        elBagBar.classList.toggle("bag-full", bagLen >= cap);
+        elBagBar.classList.toggle("bag-fill", bagLen < cap);
+        elClearText.textContent = pctCleared.toFixed(1) + "%";
+        elClearBar.style.width = pctCleared + "%";
 
-          elCash.textContent = formatMoney(state.cash);
-          elMult.textContent = "\u00d7" + state.prestigeMult.toFixed(1);
-          elYard.textContent = "Yard #" + state.yardNumber;
+        const affordable = getAffordableUpgradeCount();
+        elShopBadge.textContent = String(affordable);
+        elShopBadge.classList.toggle("show", affordable > 0);
 
-          elBagText.textContent = bagLen + "/" + cap;
-          const bagPct = Math.min(100, (bagLen / Math.max(1, cap)) * 100);
-          elBagBar.style.width = bagPct + "%";
-          if (bagLen >= cap) {
-            elBagBar.classList.add("bag-full");
-            elBagBar.classList.remove("bag-fill");
-          } else {
-            elBagBar.classList.add("bag-fill");
-            elBagBar.classList.remove("bag-full");
-          }
-
-          elClearText.textContent = pctCleared.toFixed(1) + "%";
-          elClearBar.style.width = pctCleared + "%";
-
-          const affordable = getAffordableUpgradeCount();
-          if (affordable > 0) {
-            elShopBadge.textContent = String(affordable);
-            elShopBadge.classList.add("show");
-          } else {
-            elShopBadge.classList.remove("show");
-          }
-
-          if (bagLen >= cap) {
-            elHint.textContent = "Bag full! Head back to the Crusher Depot";
-          } else {
-            const biome = getBiomeForYard(state.yardNumber);
-            elHint.textContent =
-              biome.name + " (" + WORLD_SIZE + "x" + WORLD_SIZE + ") \u2022 Collector Lv." + getCollectorGrade();
-          }
-        } catch (_err) {
-          // Guard HUD errors
+        if (bagLen >= cap) {
+          elHint.textContent = "Bag full! Head back to the Crusher Depot";
+        } else {
+          const biome = getBiomeForYard(state.yardNumber);
+          elHint.textContent = biome.name + " (" + WORLD_SIZE + "x" + WORLD_SIZE + ") \u2022 Collector Lv." + getCollectorGrade();
         }
       }
 
@@ -2029,294 +1620,172 @@
         for (const def of UPGRADE_DEFS) {
           const row = document.createElement("div");
           row.className = "upgrade-item";
-
-          const icon = document.createElement("div");
-          icon.className = "upg-icon";
-          icon.textContent = def.icon;
-
-          const info = document.createElement("div");
-          info.className = "upg-info";
-
-          const nameLine = document.createElement("div");
-          nameLine.className = "upg-name";
-
-          const titleSpan = document.createElement("span");
-          titleSpan.textContent = def.name;
-
-          const lvlSpan = document.createElement("span");
-          lvlSpan.className = "upg-lvl";
-
-          nameLine.appendChild(titleSpan);
-          nameLine.appendChild(lvlSpan);
-
-          const descDiv = document.createElement("div");
-          descDiv.className = "upg-desc";
-          descDiv.textContent = def.desc;
-
-          info.appendChild(nameLine);
-          info.appendChild(descDiv);
+          const icon = document.createElement("div"); icon.className = "upg-icon"; icon.textContent = def.icon;
+          const info = document.createElement("div"); info.className = "upg-info";
+          const nameLine = document.createElement("div"); nameLine.className = "upg-name";
+          const titleSpan = document.createElement("span"); titleSpan.textContent = def.name;
+          const lvlSpan = document.createElement("span"); lvlSpan.className = "upg-lvl";
+          nameLine.appendChild(titleSpan); nameLine.appendChild(lvlSpan);
+          const descDiv = document.createElement("div"); descDiv.className = "upg-desc"; descDiv.textContent = def.desc;
+          info.appendChild(nameLine); info.appendChild(descDiv);
 
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "buy-btn";
-
           let lastTapAt = 0;
           const handleBuyTap = function (e) {
             const now = performance.now();
             if (now - lastTapAt < 220) return;
             lastTapAt = now;
-            if (e && e.cancelable && e.type === "pointerup") {
-              e.preventDefault();
-            }
+            if (e && e.cancelable && e.type === "pointerup") e.preventDefault();
             SoundFX.unlockAudio();
             buyUpgrade(def.id);
           };
-
           btn.addEventListener("pointerup", handleBuyTap);
           btn.addEventListener("click", handleBuyTap);
 
-          row.appendChild(icon);
-          row.appendChild(info);
-          row.appendChild(btn);
+          row.appendChild(icon); row.appendChild(info); row.appendChild(btn);
           elUpgradeList.appendChild(row);
-
-          shopRowRefs[def.id] = {
-            lvlSpan: lvlSpan,
-            btn: btn
-          };
+          shopRowRefs[def.id] = { lvlSpan, btn };
         }
       }
 
       function renderShop() {
-        try {
-          if (Object.keys(shopRowRefs).length === 0) {
-            buildShopDOM();
-          }
-
-          elShopSubtitle.textContent =
-            "Cash: " + formatMoney(state.cash) + " \u2022 Collector Grade Lv." + getCollectorGrade() + "/6";
-
-          for (const def of UPGRADE_DEFS) {
-            const ref = shopRowRefs[def.id];
-            if (!ref) continue;
-            const lvl = Math.max(0, Number(state.upgrades[def.id]) || 0);
-            const maxed = lvl >= def.maxLevel;
-            const cost = getUpgradeCost(def);
-            const canBuy = !maxed && state.cash >= cost;
-            const displayLv = def.id === "collector" ? Math.min(6, lvl + 1) : lvl;
-
-            ref.lvlSpan.textContent = "Lv " + displayLv + (maxed ? " MAX" : "");
-            ref.btn.textContent = maxed ? "MAX" : formatMoney(cost);
-            ref.btn.disabled = !canBuy;
-          }
-        } catch (_err) {
-          // Guard shop render errors
+        if (Object.keys(shopRowRefs).length === 0) buildShopDOM();
+        elShopSubtitle.textContent = "Cash: " + formatMoney(state.cash) + " \u2022 Collector Grade Lv." + getCollectorGrade() + "/6";
+        for (const def of UPGRADE_DEFS) {
+          const ref = shopRowRefs[def.id];
+          if (!ref) continue;
+          const lvl = Math.max(0, Number(state.upgrades[def.id]) || 0);
+          const maxed = lvl >= def.maxLevel;
+          const cost = getUpgradeCost(def);
+          const displayLv = def.id === "collector" ? Math.min(6, lvl + 1) : lvl;
+          ref.lvlSpan.textContent = "Lv " + displayLv + (maxed ? " MAX" : "");
+          ref.btn.textContent = maxed ? "MAX" : formatMoney(cost);
+          ref.btn.disabled = maxed || state.cash < cost;
         }
       }
 
       function buyUpgrade(id) {
-        try {
-          const def = UPGRADE_DEFS.find((u) => u.id === id);
-          if (!def) return;
-          const lvl = Math.max(0, Number(state.upgrades[id]) || 0);
-          if (lvl >= def.maxLevel) return;
-          const cost = getUpgradeCost(def);
-          if (state.cash < cost) return;
+        const def = UPGRADE_DEFS.find((u) => u.id === id);
+        if (!def) return;
+        const lvl = Math.max(0, Number(state.upgrades[id]) || 0);
+        if (lvl >= def.maxLevel) return;
+        const cost = getUpgradeCost(def);
+        if (state.cash < cost) return;
 
-          state.cash -= cost;
-          state.upgrades[id] = Math.min(def.maxLevel, lvl + 1);
-          if (id === "drone") syncDrones();
-          state.dirtySave = true;
-
-          SoundFX.upgrade();
-          persistGame();
-          renderShop();
-          updateHUD();
-
-          const shownLv = id === "collector" ? getCollectorGrade() : state.upgrades[id];
-          showToast(def.name + " \u2192 Lv " + shownLv);
-        } catch (_err) {
-          // Keep game responsive
-        }
+        state.cash -= cost;
+        state.upgrades[id] = Math.min(def.maxLevel, lvl + 1);
+        if (id === "drone") syncDrones();
+        state.dirtySave = true;
+        SoundFX.upgrade();
+        persistGame();
+        renderShop();
+        updateHUD();
+        showToast(def.name + " \u2192 Lv " + (id === "collector" ? getCollectorGrade() : state.upgrades[id]));
       }
 
       const shopDrawer = document.getElementById("shopDrawer");
-      document.getElementById("btnOpenShop").addEventListener("click", function () {
-        SoundFX.unlockAudio();
-        renderShop();
-        shopDrawer.classList.add("open");
-      });
-      document.getElementById("btnCloseShop").addEventListener("click", function () {
-        shopDrawer.classList.remove("open");
-      });
-      shopDrawer.addEventListener("click", function (e) {
-        if (e.target === shopDrawer) shopDrawer.classList.remove("open");
-      });
+      document.getElementById("btnOpenShop").addEventListener("click", () => { SoundFX.unlockAudio(); renderShop(); shopDrawer.classList.add("open"); });
+      document.getElementById("btnCloseShop").addEventListener("click", () => shopDrawer.classList.remove("open"));
+      shopDrawer.addEventListener("click", (e) => { if (e.target === shopDrawer) shopDrawer.classList.remove("open"); });
 
       const clearedModal = document.getElementById("clearedModal");
       function openClearedModal() {
         const nextYard = state.yardNumber + 1;
-        const nextSize = getWorldSizeForYard(nextYard);
-        const nextMult = getYardMultiplier(nextYard);
-        const nextBiome = getBiomeForYard(nextYard);
         document.getElementById("clearedSummary").textContent =
           "Yard #" + state.yardNumber + " cleared! Next: Yard #" + nextYard +
-          " (" + nextBiome.name + ", " + nextSize + "x" + nextSize + ") with \u00d7" + nextMult.toFixed(1) + " cash.";
+          " (" + getBiomeForYard(nextYard).name + ", " + getWorldSizeForYard(nextYard) + "x" + getWorldSizeForYard(nextYard) + ") with \u00d7" + getYardMultiplier(nextYard).toFixed(1) + " cash.";
         clearedModal.classList.add("open");
       }
-
-      document.getElementById("btnNextYard").addEventListener("click", function () {
-        clearedModal.classList.remove("open");
-        GameAPI.prestigeNextYard();
-      });
+      document.getElementById("btnNextYard").addEventListener("click", () => { clearedModal.classList.remove("open"); GameAPI.prestigeNextYard(); });
 
       const resetModal = document.getElementById("resetModal");
-      document.getElementById("btnReset").addEventListener("click", function () {
-        SoundFX.unlockAudio();
-        resetModal.classList.add("open");
-      });
-      document.getElementById("btnCancelReset").addEventListener("click", function () {
-        resetModal.classList.remove("open");
-      });
-      document.getElementById("btnConfirmReset").addEventListener("click", function () {
-        resetModal.classList.remove("open");
-        GameAPI.resetAll();
-      });
+      document.getElementById("btnReset").addEventListener("click", () => { SoundFX.unlockAudio(); resetModal.classList.add("open"); });
+      document.getElementById("btnCancelReset").addEventListener("click", () => resetModal.classList.remove("open"));
+      document.getElementById("btnConfirmReset").addEventListener("click", () => { resetModal.classList.remove("open"); GameAPI.resetAll(); });
 
       const btnMute = document.getElementById("btnMute");
-      btnMute.addEventListener("click", function () {
+      btnMute.addEventListener("click", () => {
         state.muted = !state.muted;
         SoundFX.muted = state.muted;
         btnMute.textContent = state.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
         state.dirtySave = true;
         persistGame();
-        if (!state.muted) {
-          SoundFX.muteToggle(true);
-        }
+        if (!state.muted) SoundFX.muteToggle(true);
       });
 
       function persistGame() {
-        try {
-          SaveManager.save({
-            cash: state.cash,
-            yardNumber: state.yardNumber,
-            prestigeMult: state.prestigeMult,
-            mapSeed: state.mapSeed,
-            muted: state.muted,
-            upgrades: state.upgrades,
-            clearedIndices: state.clearedIndices
-          });
-          state.dirtySave = false;
-          state.lastSaveTime = performance.now();
-        } catch (_err) {
-          // Guard save errors
-        }
+        SaveManager.save({
+          cash: state.cash,
+          yardNumber: state.yardNumber,
+          prestigeMult: state.prestigeMult,
+          mapSeed: state.mapSeed,
+          muted: state.muted,
+          upgrades: state.upgrades,
+          clearedIndices: state.clearedIndices
+        });
+        state.dirtySave = false;
+        state.lastSaveTime = performance.now();
       }
 
       function restoreGame() {
-        try {
-          const saved = SaveManager.load();
-          if (saved) {
-            state.cash = Number(saved.cash) || 0;
-            state.yardNumber = Math.max(1, Number(saved.yardNumber) || 1);
-            state.mapSeed = Number(saved.mapSeed) || 1337;
-            state.muted = Boolean(saved.muted);
-            SoundFX.muted = state.muted;
-            btnMute.textContent = state.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
-            state.upgrades = Object.assign(
-              { collector: 0, magnet: 0, capacity: 0, speed: 0, value: 0, drone: 0 },
-              saved.upgrades || {}
-            );
-            state.clearedIndices = Array.isArray(saved.clearedIndices) ? saved.clearedIndices : [];
-            state.clearedSet = new Set(state.clearedIndices);
-          }
-
-          applyWorldSize();
-          state.player.x = DEPOT_X;
-          state.player.y = DEPOT_Y + 155;
-          state.camera.x = DEPOT_X;
-          state.camera.y = DEPOT_Y + 100;
-          generateScrapMap();
-          syncDrones();
-          buildShopDOM();
-          renderShop();
-          updateHUD();
-        } catch (_err) {
-          // Safe fallback if saved data is malformed
-          applyWorldSize();
-          generateScrapMap();
-          buildShopDOM();
-          renderShop();
-          updateHUD();
+        const saved = SaveManager.load();
+        if (saved) {
+          state.cash = Number(saved.cash) || 0;
+          state.yardNumber = Math.max(1, Number(saved.yardNumber) || 1);
+          state.mapSeed = Number(saved.mapSeed) || 1337;
+          state.muted = Boolean(saved.muted);
+          SoundFX.muted = state.muted;
+          btnMute.textContent = state.muted ? "\uD83D\uDD07" : "\uD83D\uDD0A";
+          state.upgrades = Object.assign({ collector: 0, magnet: 0, capacity: 0, speed: 0, value: 0, drone: 0 }, saved.upgrades || {});
+          state.clearedIndices = Array.isArray(saved.clearedIndices) ? saved.clearedIndices : [];
+          state.clearedSet = new Set(state.clearedIndices);
         }
+        applyWorldSize();
+        state.player.x = DEPOT_X; state.player.y = DEPOT_Y + 155;
+        state.camera.x = DEPOT_X; state.camera.y = DEPOT_Y + 100;
+        generateScrapMap();
+        syncDrones();
+        buildShopDOM();
+        renderShop();
+        updateHUD();
       }
 
       const GameAPI = {
         saveNow: persistGame,
         prestigeNextYard() {
           state.yardNumber += 1;
-          state.clearedIndices = [];
-          state.clearedSet = new Set();
-          state.player.bag = [];
-          state.flyingScrap = [];
-          state.sellTimer = 0;
-          state.sellPitchStep = 0;
-          state.yardClearedTriggered = false;
+          state.clearedIndices = []; state.clearedSet = new Set(); state.player.bag = []; state.flyingScrap = [];
+          state.sellTimer = 0; state.sellPitchStep = 0; state.yardClearedTriggered = false;
           applyWorldSize();
-          state.player.x = DEPOT_X;
-          state.player.y = DEPOT_Y + 155;
-          state.camera.x = DEPOT_X;
-          state.camera.y = DEPOT_Y + 100;
+          state.player.x = DEPOT_X; state.player.y = DEPOT_Y + 155;
+          state.camera.x = DEPOT_X; state.camera.y = DEPOT_Y + 100;
           generateScrapMap();
           state.drones.forEach((d, idx) => {
             const a = (idx / Math.max(1, state.drones.length)) * Math.PI * 2;
-            d.x = DEPOT_X + Math.cos(a) * 65;
-            d.y = DEPOT_Y + Math.sin(a) * 65;
-            d.bag = [];
-            d.target = null;
-            d.returning = false;
+            d.x = DEPOT_X + Math.cos(a) * 65; d.y = DEPOT_Y + Math.sin(a) * 65;
+            d.bag = []; d.target = null; d.returning = false;
           });
-          persistGame();
-          updateHUD();
-          const biome = getBiomeForYard(state.yardNumber);
-          showToast(
-            "Yard #" + state.yardNumber + ": " + biome.name +
-            " (" + WORLD_SIZE + "x" + WORLD_SIZE + " \u2022 \u00d7" + state.prestigeMult.toFixed(1) + ")"
-          );
+          persistGame(); updateHUD();
+          showToast("Yard #" + state.yardNumber + ": " + getBiomeForYard(state.yardNumber).name + " (" + WORLD_SIZE + "x" + WORLD_SIZE + " \u2022 \u00d7" + state.prestigeMult.toFixed(1) + ")");
         },
         resetAll() {
           SaveManager.clear();
-          state.cash = 0;
-          state.yardNumber = 1;
-          state.prestigeMult = 1;
+          state.cash = 0; state.yardNumber = 1; state.prestigeMult = 1;
           state.upgrades = { collector: 0, magnet: 0, capacity: 0, speed: 0, value: 0, drone: 0 };
-          state.clearedIndices = [];
-          state.clearedSet = new Set();
-          state.player.bag = [];
-          state.flyingScrap = [];
-          state.sellTimer = 0;
-          state.sellPitchStep = 0;
-          state.yardClearedTriggered = false;
+          state.clearedIndices = []; state.clearedSet = new Set(); state.player.bag = []; state.flyingScrap = [];
+          state.sellTimer = 0; state.sellPitchStep = 0; state.yardClearedTriggered = false;
           applyWorldSize();
-          state.player.x = DEPOT_X;
-          state.player.y = DEPOT_Y + 155;
-          state.camera.x = DEPOT_X;
-          state.camera.y = DEPOT_Y + 100;
-          generateScrapMap();
-          syncDrones();
-          renderShop();
-          updateHUD();
+          state.player.x = DEPOT_X; state.player.y = DEPOT_Y + 155;
+          state.camera.x = DEPOT_X; state.camera.y = DEPOT_Y + 100;
+          generateScrapMap(); syncDrones(); renderShop(); updateHUD();
           showToast("Fresh yard started!");
         }
       };
-
       window.GameAPI = GameAPI;
 
-      /* =========================================================================
-         12. MAIN LOOP (RESILIENT requestAnimationFrame IN finally)
-         ========================================================================= */
       restoreGame();
-
       let lastFrameTime = performance.now();
       let hudAccumulator = 0;
 
@@ -2324,17 +1793,13 @@
         try {
           const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
           lastFrameTime = now;
-
           update(dt);
           render();
-
           hudAccumulator += dt;
           if (hudAccumulator >= 0.08) {
             hudAccumulator = 0;
             updateHUD();
-            if (shopDrawer && shopDrawer.classList.contains("open")) {
-              renderShop();
-            }
+            if (shopDrawer && shopDrawer.classList.contains("open")) renderShop();
           }
         } catch (_err) {
           // Keep animation loop alive
@@ -2342,7 +1807,6 @@
           window.requestAnimationFrame(gameLoop);
         }
       }
-
       window.requestAnimationFrame(gameLoop);
     })();
   </script>
