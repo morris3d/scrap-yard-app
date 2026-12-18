@@ -1,7 +1,7 @@
 name: Build Unsigned iOS IPA
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
   push:
     branches: [ main ]
 
@@ -52,3 +52,4 @@ jobs:
         with:
           name: ScrapYard-Unsigned-IPA
           path: ScrapYard.ipa
+```[cite: 8, 9]
