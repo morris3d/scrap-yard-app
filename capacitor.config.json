@@ -1,0 +1,8 @@
+{
+  "appId": "com.kain.scrapyard",
+  "appName": "Scrap Yard",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never"
+  }
+}
