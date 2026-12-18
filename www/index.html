@@ -602,6 +602,28 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+
+    /* Error Banner (only shown on uncaught runtime errors) */
+    #errorBanner {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: calc(var(--safe-bottom) + 64px);
+      z-index: 90;
+      display: none;
+      background: rgba(127, 29, 29, 0.95);
+      border: 1px solid rgba(254, 202, 202, 0.5);
+      color: #fef2f2;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 0.72rem;
+      line-height: 1.35;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    #errorBanner.show {
+      display: block;
+    }
   </style>
 </head>
 <body>
@@ -687,6 +709,15 @@
         </button>
       </div>
 
+      <button
+        type="button"
+        id="btnDrawerNextYard"
+        class="hidden w-full py-3 rounded-xl font-extrabold text-sm bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 shadow-lg active:scale-95 transition"
+        style="touch-action: manipulation;"
+      >
+        &#127942; Next Yard (Yard Cleared!)
+      </button>
+
       <div class="drawer-tabs">
         <button type="button" class="tab-btn active" id="tabYard">
           <span>&#128736;&#65039; Yard Upgrades</span>
@@ -755,10 +786,30 @@
   </div>
 
   <div class="toast" id="toast"></div>
+  <div id="errorBanner"></div>
 
   <script>
     (function () {
       "use strict";
+
+      /* =========================================================================
+         0. RUNTIME ERROR BANNER (ONLY SHOWN ON UNCAUGHT ERRORS)
+         ========================================================================= */
+      const errorBanner = document.getElementById("errorBanner");
+      function showErrorBanner(msg) {
+        if (!errorBanner) return;
+        errorBanner.textContent = "Runtime Error: " + String(msg || "Unknown error");
+        errorBanner.classList.add("show");
+      }
+
+      window.addEventListener("error", function (event) {
+        showErrorBanner(event && event.message ? event.message : "Script error");
+      });
+
+      window.addEventListener("unhandledrejection", function (event) {
+        const reason = event && event.reason ? (event.reason.message || String(event.reason)) : "Promise rejected";
+        showErrorBanner(reason);
+      });
 
       /* =========================================================================
          1. CONFIGURATION, BIOMES, MODIFIERS & SCRAP TIERS (9 TIERS / 8 BIOMES)
@@ -772,23 +823,23 @@
       const SAVE_KEY = "scrap_yard_incremental_v2";
 
       const YARD_BIOMES = [
-        { name: "Rusty Lot",        base: "#3b3228", blotchA: "rgba(74, 62, 49, 0.35)", blotchB: "rgba(42, 35, 28, 0.32)", fence: "#f59e0b" },
-        { name: "Muddy Quarry",     base: "#35302a", blotchA: "rgba(87, 73, 56, 0.34)", blotchB: "rgba(38, 32, 26, 0.34)", fence: "#fb923c" },
-        { name: "Industrial Dump",  base: "#2f3337", blotchA: "rgba(63, 70, 77, 0.36)", blotchB: "rgba(32, 36, 40, 0.36)", fence: "#38bdf8" },
-        { name: "Scrap Metropolis", base: "#302c36", blotchA: "rgba(72, 63, 84, 0.34)", blotchB: "rgba(34, 30, 40, 0.36)", fence: "#c084fc" },
-        { name: "Neon Foundry",     base: "#242c30", blotchA: "rgba(45, 74, 79, 0.36)", blotchB: "rgba(22, 32, 36, 0.38)", fence: "#2dd4bf" },
-        { name: "Toxic Wasteland",  base: "#263022", blotchA: "rgba(72, 107, 45, 0.34)", blotchB: "rgba(25, 34, 20, 0.38)", fence: "#84cc16" },
+        { name: "Rusty Lot",        base: "#3b3228", blotchA: "rgba(74, 62, 49, 0.35)",    blotchB: "rgba(42, 35, 28, 0.32)", fence: "#f59e0b" },
+        { name: "Muddy Quarry",     base: "#35302a", blotchA: "rgba(87, 73, 56, 0.34)",    blotchB: "rgba(38, 32, 26, 0.34)", fence: "#fb923c" },
+        { name: "Industrial Dump",  base: "#2f3337", blotchA: "rgba(63, 70, 77, 0.36)",    blotchB: "rgba(32, 36, 40, 0.36)", fence: "#38bdf8" },
+        { name: "Scrap Metropolis", base: "#302c36", blotchA: "rgba(72, 63, 84, 0.34)",    blotchB: "rgba(34, 30, 40, 0.36)", fence: "#c084fc" },
+        { name: "Neon Foundry",     base: "#242c30", blotchA: "rgba(45, 74, 79, 0.36)",    blotchB: "rgba(22, 32, 36, 0.38)", fence: "#2dd4bf" },
         { name: "Frozen Tundra",    base: "#27323c", blotchA: "rgba(125, 165, 195, 0.28)", blotchB: "rgba(22, 31, 40, 0.36)", fence: "#7dd3fc" },
-        { name: "Volcanic Slag",    base: "#241d1c", blotchA: "rgba(120, 53, 35, 0.34)", blotchB: "rgba(20, 14, 14, 0.42)", fence: "#f97316" }
+        { name: "Magma Forge",      base: "#241d1c", blotchA: "rgba(120, 53, 35, 0.34)",   blotchB: "rgba(20, 14, 14, 0.42)", fence: "#f97316" },
+        { name: "Orbital Deck",     base: "#1f2430", blotchA: "rgba(71, 85, 105, 0.34)",   blotchB: "rgba(15, 23, 42, 0.44)", fence: "#a78bfa" }
       ];
 
       const YARD_MODIFIERS = [
-        { id: "standard",   name: "Standard",        desc: "Classic yard conditions",                 cashMult: 1.0, densityMult: 1.0, speedMult: 1.0, depotMult: 1.0, nightShift: false, goldenRush: false },
-        { id: "golden",     name: "Golden Rush",     desc: "\u00d71.5 cash & extra high-tier scrap",  cashMult: 1.5, densityMult: 1.0, speedMult: 1.0, depotMult: 1.0, nightShift: false, goldenRush: true },
-        { id: "dense",      name: "Dense Scrap",     desc: "+25% scrap density",                      cashMult: 1.0, densityMult: 1.25, speedMult: 1.0, depotMult: 1.0, nightShift: false, goldenRush: false },
-        { id: "turbo",      name: "Turbo Charge",    desc: "+25% rover & drone speed",                cashMult: 1.0, densityMult: 1.0, speedMult: 1.25, depotMult: 1.0, nightShift: false, goldenRush: false },
-        { id: "night",      name: "Night Shift",     desc: "Low visibility with warm rover headlamp", cashMult: 1.2, densityMult: 1.0, speedMult: 1.0, depotMult: 1.0, nightShift: true,  goldenRush: false },
-        { id: "overdrive",  name: "Overdrive Depot", desc: "Larger crusher & instant selling",        cashMult: 1.0, densityMult: 1.0, speedMult: 1.0, depotMult: 1.38, nightShift: false, goldenRush: false }
+        { id: "standard",  name: "Standard",        desc: "Classic yard conditions",                 cashMult: 1.0, densityMult: 1.0,  speedMult: 1.0,  depotMult: 1.0,  nightShift: false, goldenRush: false },
+        { id: "golden",    name: "Golden Rush",     desc: "\u00d71.5 cash & extra high-tier scrap",  cashMult: 1.5, densityMult: 1.0,  speedMult: 1.0,  depotMult: 1.0,  nightShift: false, goldenRush: true },
+        { id: "dense",     name: "Dense Scrap",     desc: "+25% scrap density",                      cashMult: 1.0, densityMult: 1.25, speedMult: 1.0,  depotMult: 1.0,  nightShift: false, goldenRush: false },
+        { id: "turbo",     name: "Turbo Charge",    desc: "+25% rover & drone speed",                cashMult: 1.0, densityMult: 1.0,  speedMult: 1.25, depotMult: 1.0,  nightShift: false, goldenRush: false },
+        { id: "night",     name: "Night Shift",     desc: "Low visibility with warm rover headlamp", cashMult: 1.2, densityMult: 1.0,  speedMult: 1.0,  depotMult: 1.0,  nightShift: true,  goldenRush: false },
+        { id: "overdrive", name: "Overdrive Depot", desc: "Larger crusher & instant selling",        cashMult: 1.0, densityMult: 1.0,  speedMult: 1.0,  depotMult: 1.38, nightShift: false, goldenRush: false }
       ];
 
       function getWorldSizeForYard(yardNum) {
@@ -806,26 +857,20 @@
       function getModifierForYard(yardNum) {
         const y = Math.max(1, yardNum);
         if (y === 1) return YARD_MODIFIERS[0];
-        // Deterministic seeded shuffle rotation across the 5 non-standard modifiers
         const pool = YARD_MODIFIERS.slice(1);
-        const idx = (y * 3 + 1) % pool.length;
-        return pool[idx];
-      }
-
-      function getActiveDepotRadius() {
-        return BASE_DEPOT_RADIUS * getModifierForYard(state.yardNumber).depotMult;
+        return pool[(y * 3 + 1) % pool.length];
       }
 
       const SCRAP_TIERS = [
-        { id: 0, name: "Rusty Bolts",   value: 1,    radius: 7,  color: "#a16207", stroke: "#451a03", shape: "bolt",    reqGrade: 1, minPct: 0.14, maxPct: 0.48 },
-        { id: 1, name: "Scrap Sheet",   value: 2,    radius: 8,  color: "#94a3b8", stroke: "#334155", shape: "can",     reqGrade: 1, minPct: 0.20, maxPct: 0.58 },
-        { id: 2, name: "Copper Coil",   value: 6,    radius: 9,  color: "#ea580c", stroke: "#7c2d12", shape: "coil",    reqGrade: 2, minPct: 0.30, maxPct: 0.68 },
-        { id: 3, name: "Heavy Part",    value: 15,   radius: 12, color: "#0284c7", stroke: "#0c4a6e", shape: "door",    reqGrade: 3, minPct: 0.40, maxPct: 0.78 },
-        { id: 4, name: "Electronics",   value: 38,   radius: 14, color: "#10b981", stroke: "#064e3b", shape: "engine",  reqGrade: 4, minPct: 0.50, maxPct: 0.86 },
-        { id: 5, name: "Gold Relic",    value: 110,  radius: 13, color: "#facc15", stroke: "#854d0e", shape: "relic",   reqGrade: 6, minPct: 0.60, maxPct: 0.91 },
-        { id: 6, name: "Titanium Core", value: 320,  radius: 13, color: "#67e8f9", stroke: "#155e75", shape: "hexcore", reqGrade: 7, minPct: 0.68, maxPct: 0.94 },
-        { id: 7, name: "Plasma Cell",   value: 950,  radius: 13, color: "#e879f9", stroke: "#701a75", shape: "plasma",  reqGrade: 8, minPct: 0.76, maxPct: 0.96 },
-        { id: 8, name: "Quantum Relic", value: 2800, radius: 14, color: "#22d3ee", stroke: "#facc15", shape: "quantum", reqGrade: 9, minPct: 0.82, maxPct: 0.98 }
+        { id: 0, name: "Rusty Bolts",   value: 1,    radius: 7,  color: "#a16207", stroke: "#451a03", shape: "bolt",    reqGrade: 1, minYard: 1,  minPct: 0.14, maxPct: 0.48 },
+        { id: 1, name: "Scrap Sheet",   value: 2,    radius: 8,  color: "#94a3b8", stroke: "#334155", shape: "can",     reqGrade: 1, minYard: 1,  minPct: 0.20, maxPct: 0.58 },
+        { id: 2, name: "Copper Coil",   value: 6,    radius: 9,  color: "#ea580c", stroke: "#7c2d12", shape: "coil",    reqGrade: 2, minYard: 2,  minPct: 0.30, maxPct: 0.68 },
+        { id: 3, name: "Heavy Part",    value: 15,   radius: 12, color: "#0284c7", stroke: "#0c4a6e", shape: "door",    reqGrade: 3, minYard: 3,  minPct: 0.40, maxPct: 0.78 },
+        { id: 4, name: "Electronics",   value: 38,   radius: 14, color: "#10b981", stroke: "#064e3b", shape: "engine",  reqGrade: 4, minYard: 4,  minPct: 0.50, maxPct: 0.86 },
+        { id: 5, name: "Gold Relic",    value: 110,  radius: 13, color: "#facc15", stroke: "#854d0e", shape: "relic",   reqGrade: 5, minYard: 5,  minPct: 0.60, maxPct: 0.91 },
+        { id: 6, name: "Platinum Core", value: 300,  radius: 13, color: "#67e8f9", stroke: "#155e75", shape: "hexcore", reqGrade: 6, minYard: 7,  minPct: 0.68, maxPct: 0.94 },
+        { id: 7, name: "Alien Tech",    value: 850,  radius: 13, color: "#e879f9", stroke: "#701a75", shape: "plasma",  reqGrade: 7, minYard: 9,  minPct: 0.76, maxPct: 0.96 },
+        { id: 8, name: "Quantum Scrap", value: 2400, radius: 14, color: "#22d3ee", stroke: "#facc15", shape: "quantum", reqGrade: 8, minYard: 11, minPct: 0.82, maxPct: 0.98 }
       ];
 
       const UPGRADE_DEFS = [
@@ -1073,6 +1118,10 @@
         return upgMult * state.prestigeMult * tokenMult * modMult;
       }
 
+      function getActiveDepotRadius() {
+        return BASE_DEPOT_RADIUS * getModifierForYard(state.yardNumber).depotMult;
+      }
+
       function getTotalDroneTargetCount() {
         return Math.max(0, (Number(state.upgrades.drone) || 0) + (Number(state.tokenUpgrades.fleet) || 0));
       }
@@ -1123,6 +1172,22 @@
           t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         };
+      }
+
+      function roundRectPath(c, x, y, w, h, r) {
+        if (typeof c.roundRect === "function") {
+          c.beginPath();
+          c.roundRect(x, y, w, h, r);
+          return;
+        }
+        const rad = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + rad, y);
+        c.arcTo(x + w, y, x + w, y + h, rad);
+        c.arcTo(x + w, y + h, x, y + h, rad);
+        c.arcTo(x, y + h, x, y, rad);
+        c.arcTo(x, y, x + w, y, rad);
+        c.closePath();
       }
 
       /* =========================================================================
@@ -1207,7 +1272,10 @@
         for (let t = 0; t < SCRAP_TIERS.length; t++) {
           const tier = SCRAP_TIERS[t];
           if (!tier) continue;
-          let count = Math.floor(baseCounts[t] * areaRatio);
+          if (state.yardNumber < (tier.minYard || 1)) continue;
+          const yardGap = state.yardNumber - (tier.minYard || 1);
+          const tierFactor = yardGap > 3 ? Math.max(0.35, 1 - (yardGap - 3) * 0.15) : 1;
+          let count = Math.max(15, Math.floor(baseCounts[t] * areaRatio * tierFactor));
           if (mod.goldenRush && t >= 4) count = Math.floor(count * 1.45);
           const minR = Math.max(depotR + 56, maxDistAllowed * tier.minPct);
           const maxR = Math.max(minR + 80, maxDistAllowed * tier.maxPct);
@@ -1236,8 +1304,7 @@
         state.totalScrap = items.length;
         state.clearedCount = items.reduce((acc, s) => acc + (s.collected ? 1 : 0), 0);
 
-        // Generate Boss Scrap Piles (Mega Cores): 1 per yard, 2 on Yard #5+
-        const coreCount = state.yardNumber >= 5 ? 2 : 1;
+        const coreCount = state.yardNumber < 3 ? 0 : state.yardNumber >= 7 ? 2 : 1;
         const coreRng = mulberry32(state.mapSeed + state.yardNumber * 4219);
         const cores = [];
         for (let c = 0; c < coreCount; c++) {
@@ -1450,7 +1517,6 @@
         const mod = getModifierForYard(state.yardNumber);
         const depotR = getActiveDepotRadius();
 
-        // Combo decay
         if (state.combo.timer > 0) {
           state.combo.timer -= dt;
           if (state.combo.timer <= 0) {
@@ -1521,7 +1587,6 @@
         const cap = getBagCapacity();
         const nowMs = performance.now();
 
-        // Boss Scrap Piles (Mega Cores) laser extraction
         for (let i = 0; i < state.megaCores.length; i++) {
           const mc = state.megaCores[i];
           if (!mc || mc.cleared) continue;
@@ -1557,7 +1622,6 @@
           }
         }
 
-        // Regular scrap magnet collection
         if (p.bag.length < cap) {
           const magSq = magRadius * magRadius;
           const hintSq = Math.pow(magRadius * 0.72, 2);
@@ -1600,7 +1664,6 @@
           }
         }
 
-        // Auto-Drones
         const droneCap = Math.max(6, Math.floor(cap * 0.45));
         const droneSpeed = speed * 0.85;
         for (let i = 0; i < state.drones.length; i++) {
@@ -1706,11 +1769,13 @@
           }
           ctx.closePath(); ctx.fill(); ctx.stroke();
         } else if (tier.shape === "can" || tier.shape === "door") {
-          ctx.beginPath(); ctx.roundRect(-r, -r * 0.72, r * 2, r * 1.44, 3); ctx.fill(); ctx.stroke();
+          roundRectPath(ctx, -r, -r * 0.72, r * 2, r * 1.44, 3);
+          ctx.fill(); ctx.stroke();
         } else if (tier.shape === "coil") {
           ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         } else if (tier.shape === "engine") {
-          ctx.beginPath(); ctx.roundRect(-r, -r * 0.85, r * 2, r * 1.7, 4); ctx.fill(); ctx.stroke();
+          roundRectPath(ctx, -r, -r * 0.85, r * 2, r * 1.7, 4);
+          ctx.fill(); ctx.stroke();
           ctx.fillStyle = "#fde047"; ctx.fillRect(-r * 0.45, -r * 0.35, r * 0.9, r * 0.7);
         } else if (tier.shape === "hexcore") {
           ctx.beginPath();
@@ -1723,12 +1788,10 @@
           ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 1.4;
           ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2); ctx.stroke();
         } else if (tier.shape === "plasma") {
-          ctx.shadowColor = "#e879f9"; ctx.shadowBlur = 8;
-          ctx.beginPath(); ctx.roundRect(-r * 0.9, -r * 0.9, r * 1.8, r * 1.8, 6); ctx.fill(); ctx.stroke();
-          ctx.shadowBlur = 0;
+          roundRectPath(ctx, -r * 0.9, -r * 0.9, r * 1.8, r * 1.8, 6);
+          ctx.fill(); ctx.stroke();
           ctx.fillStyle = "#fdf4ff"; ctx.beginPath(); ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2); ctx.fill();
         } else if (tier.shape === "quantum") {
-          ctx.shadowColor = "#22d3ee"; ctx.shadowBlur = 10;
           ctx.beginPath();
           for (let k = 0; k < 8; k++) {
             const a = (k * Math.PI) / 4;
@@ -1737,7 +1800,6 @@
             else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
           }
           ctx.closePath(); ctx.fill(); ctx.stroke();
-          ctx.shadowBlur = 0;
         } else {
           ctx.beginPath(); ctx.moveTo(0, -r * 1.15); ctx.lineTo(r, 0); ctx.lineTo(0, r * 1.15); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
         }
@@ -1752,11 +1814,9 @@
         ctx.save();
         ctx.translate(mc.x, mc.y);
 
-        // Outer pulsing aura
         ctx.fillStyle = "rgba(244, 63, 94, 0.16)";
         ctx.beginPath(); ctx.arc(0, 0, mc.radius * 1.48 * pulse, 0, Math.PI * 2); ctx.fill();
 
-        // Circular HP Ring
         ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
         ctx.lineWidth = 6;
         ctx.beginPath(); ctx.arc(0, 0, mc.radius + 11, 0, Math.PI * 2); ctx.stroke();
@@ -1767,7 +1827,6 @@
         ctx.arc(0, 0, mc.radius + 11, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hpRatio);
         ctx.stroke();
 
-        // Core Diamond
         ctx.save();
         ctx.scale(pulse, pulse);
         ctx.fillStyle = "#e11d48";
@@ -1839,7 +1898,8 @@
         const pulseScale = 1 + state.depotPulse * 0.045;
         ctx.save(); ctx.scale(pulseScale, pulseScale);
         ctx.fillStyle = "#334155"; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.roundRect(-56, -46, 112, 92, 16); ctx.fill(); ctx.stroke();
+        roundRectPath(ctx, -56, -46, 112, 92, 16);
+        ctx.fill(); ctx.stroke();
         ctx.fillStyle = mod.id === "overdrive" ? "#38bdf8" : "#f59e0b";
         for (let r = -26; r <= 20; r += 15) ctx.fillRect(-38, r, 76, 7);
         ctx.restore();
@@ -1859,7 +1919,6 @@
           drawScrapItem(s, playerGrade);
         }
 
-        // Boss Mega Cores & laser tether
         for (let i = 0; i < state.megaCores.length; i++) {
           const mc = state.megaCores[i];
           if (!mc || mc.cleared) continue;
@@ -1890,7 +1949,6 @@
         ctx.beginPath(); ctx.arc(p.x, p.y, magRadius, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
 
-        // Warm Headlamp Cone on Night Shift
         if (mod.nightShift) {
           ctx.save();
           ctx.translate(p.x, p.y);
@@ -1909,8 +1967,11 @@
 
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle);
         ctx.fillStyle = "#f59e0b"; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.roundRect(-16, -14, 32, 28, 7); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.roundRect(-6, -9, 13, 18, 4); ctx.fill();
+        roundRectPath(ctx, -16, -14, 32, 28, 7);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#0f172a";
+        roundRectPath(ctx, -6, -9, 13, 18, 4);
+        ctx.fill();
         ctx.fillStyle = mod.nightShift ? "#fef08a" : "#38bdf8"; ctx.fillRect(12, -8, 4, 16);
         ctx.restore();
 
@@ -1941,7 +2002,6 @@
         ctx.globalAlpha = 1;
         ctx.restore();
 
-        // Atmospheric Dark Vignette for Night Shift
         if (mod.nightShift) {
           const vGrad = ctx.createRadialGradient(
             viewW / 2,
@@ -1989,7 +2049,6 @@
           mctx.fillRect(s.x * scale - 1, s.y * scale - 1, 2.2, 2.2);
         }
 
-        // Boss Mega Cores on minimap (pulsing red/gold diamond)
         for (let i = 0; i < state.megaCores.length; i++) {
           const mc = state.megaCores[i];
           if (!mc || mc.cleared) continue;
@@ -2032,6 +2091,7 @@
       const elTokenUpgradeList = document.getElementById("tokenUpgradeList");
       const elShopSubtitle = document.getElementById("shopSubtitle");
       const elHint = document.getElementById("controlHint");
+      const elDrawerNextYard = document.getElementById("btnDrawerNextYard");
       const shopRowRefs = {};
       const tokenRowRefs = {};
 
@@ -2049,6 +2109,9 @@
         const bagLen = state.player.bag.length;
         const pctCleared = state.totalScrap > 0 ? Math.min(100, (state.clearedCount / state.totalScrap) * 100) : 0;
         const comboMult = getComboMultiplier();
+        const yardIsCleared = (state.totalScrap > 0 && state.clearedCount >= state.totalScrap) || state.yardClearedTriggered;
+
+        if (elDrawerNextYard) elDrawerNextYard.classList.toggle("hidden", !yardIsCleared);
 
         elCash.textContent = formatMoney(state.cash);
         elTokens.textContent = "\uD83E\uDE99 " + state.tokens;
@@ -2234,6 +2297,14 @@
       const shopDrawer = document.getElementById("shopDrawer");
       document.getElementById("btnOpenShop").addEventListener("click", () => { SoundFX.unlockAudio(); renderShop(); shopDrawer.classList.add("open"); });
       document.getElementById("btnCloseShop").addEventListener("click", () => shopDrawer.classList.remove("open"));
+      if (elDrawerNextYard) {
+        elDrawerNextYard.addEventListener("click", () => {
+          SoundFX.unlockAudio();
+          shopDrawer.classList.remove("open");
+          clearedModal.classList.remove("open");
+          GameAPI.prestigeNextYard();
+        });
+      }
       shopDrawer.addEventListener("click", (e) => { if (e.target === shopDrawer) shopDrawer.classList.remove("open"); });
 
       const clearedModal = document.getElementById("clearedModal");
@@ -2241,12 +2312,14 @@
         const nextYard = state.yardNumber + 1;
         const nextBiome = getBiomeForYard(nextYard);
         const nextMod = getModifierForYard(nextYard);
+        const unlocked = SCRAP_TIERS.filter((t) => t.minYard === nextYard).map((t) => t.name);
+        const unlockMsg = unlocked.length > 0 ? " NEW METAL: " + unlocked.join(", ") + "!" : "";
         document.getElementById("clearedRewardBadge").textContent =
           "\uD83E\uDE99 +" + (tokensEarned || 1) + " Scrap Token" + ((tokensEarned || 1) > 1 ? "s" : "") + " Earned!";
         document.getElementById("clearedSummary").textContent =
           "Yard #" + state.yardNumber + " cleared! Next: Yard #" + nextYard +
           " (" + nextBiome.name + ", " + getWorldSizeForYard(nextYard) + "x" + getWorldSizeForYard(nextYard) +
-          ") \u2022 Modifier: " + nextMod.name + " (" + nextMod.desc + ") \u2022 \u00d7" + getYardMultiplier(nextYard).toFixed(1) + " base cash.";
+          ") \u2022 Modifier: " + nextMod.name + " (" + nextMod.desc + ") \u2022 \u00d7" + getYardMultiplier(nextYard).toFixed(1) + " base cash." + unlockMsg;
         clearedModal.classList.add("open");
       }
       document.getElementById("btnNextYard").addEventListener("click", () => { clearedModal.classList.remove("open"); GameAPI.prestigeNextYard(); });
@@ -2308,48 +2381,85 @@
         buildShopDOM();
         renderShop();
         updateHUD();
+        if (state.totalScrap > 0 && state.clearedCount >= state.totalScrap) {
+          state.yardClearedTriggered = true;
+          openClearedModal(Math.max(1, Math.floor(state.yardNumber * 0.8)));
+        } else {
+          state.yardClearedTriggered = false;
+        }
       }
 
       const GameAPI = {
         saveNow: persistGame,
         prestigeNextYard() {
           state.yardNumber += 1;
-          state.clearedIndices = []; state.clearedSet = new Set();
-          state.megaCoresCleared = []; state.megaCoreClearedSet = new Set();
-          state.player.bag = []; state.flyingScrap = [];
-          state.sellTimer = 0; state.sellPitchStep = 0; state.yardClearedTriggered = false;
-          state.combo.count = 0; state.combo.timer = 0;
+          state.clearedIndices = [];
+          state.clearedSet = new Set();
+          state.megaCoresCleared = [];
+          state.megaCoreClearedSet = new Set();
+          state.player.bag = [];
+          state.flyingScrap = [];
+          state.combo.count = 0;
+          state.combo.timer = 0;
+          state.sellTimer = 0;
+          state.sellPitchStep = 0;
+          state.yardClearedTriggered = false;
           applyWorldSize();
-          state.player.x = DEPOT_X; state.player.y = DEPOT_Y + 155;
-          state.camera.x = DEPOT_X; state.camera.y = DEPOT_Y + 100;
+          state.player.x = DEPOT_X;
+          state.player.y = DEPOT_Y + 155;
+          state.camera.x = DEPOT_X;
+          state.camera.y = DEPOT_Y + 100;
           generateScrapMap();
           state.drones.forEach((d, idx) => {
             const a = (idx / Math.max(1, state.drones.length)) * Math.PI * 2;
-            d.x = DEPOT_X + Math.cos(a) * 65; d.y = DEPOT_Y + Math.sin(a) * 65;
-            d.bag = []; d.target = null; d.returning = false;
+            d.x = DEPOT_X + Math.cos(a) * 65;
+            d.y = DEPOT_Y + Math.sin(a) * 65;
+            d.bag = [];
+            d.target = null;
+            d.returning = false;
           });
-          persistGame(); updateHUD();
+          persistGame();
+          updateHUD();
           const mod = getModifierForYard(state.yardNumber);
-          showToast("Yard #" + state.yardNumber + ": " + getBiomeForYard(state.yardNumber).name + " [" + mod.name + "]");
+          showToast(
+            "Yard #" + state.yardNumber + ": " + getBiomeForYard(state.yardNumber).name +
+            " [" + mod.name + "] \u2022 \u00d7" + state.prestigeMult.toFixed(1)
+          );
         },
         resetAll() {
-          state.cash = 0; state.yardNumber = 1; state.prestigeMult = 1;
+          SaveManager.clear();
+          state.cash = 0;
+          state.yardNumber = 1;
+          state.prestigeMult = 1;
           state.upgrades = { collector: 0, magnet: 0, capacity: 0, speed: 0, value: 0, drone: 0 };
-          state.clearedIndices = []; state.clearedSet = new Set();
-          state.megaCoresCleared = []; state.megaCoreClearedSet = new Set();
-          state.player.bag = []; state.flyingScrap = [];
-          state.sellTimer = 0; state.sellPitchStep = 0; state.yardClearedTriggered = false;
-          state.combo.count = 0; state.combo.timer = 0;
+          state.clearedIndices = [];
+          state.clearedSet = new Set();
+          state.megaCoresCleared = [];
+          state.megaCoreClearedSet = new Set();
+          state.player.bag = [];
+          state.flyingScrap = [];
+          state.combo.count = 0;
+          state.combo.timer = 0;
+          state.sellTimer = 0;
+          state.sellPitchStep = 0;
+          state.yardClearedTriggered = false;
           applyWorldSize();
-          state.player.x = DEPOT_X; state.player.y = DEPOT_Y + 155;
-          state.camera.x = DEPOT_X; state.camera.y = DEPOT_Y + 100;
-          generateScrapMap(); syncDrones(); persistGame(); renderShop(); updateHUD();
-          showToast("Yard reset! Scrap Tokens & permanent upgrades kept.");
+          state.player.x = DEPOT_X;
+          state.player.y = DEPOT_Y + 155;
+          state.camera.x = DEPOT_X;
+          state.camera.y = DEPOT_Y + 100;
+          generateScrapMap();
+          syncDrones();
+          renderShop();
+          updateHUD();
+          persistGame();
+          showToast("Fresh yard started! Tokens kept.");
         }
       };
       window.GameAPI = GameAPI;
 
       restoreGame();
+      render();
       let lastFrameTime = performance.now();
       let hudAccumulator = 0;
 
@@ -2365,8 +2475,8 @@
             updateHUD();
             if (shopDrawer && shopDrawer.classList.contains("open")) renderShop();
           }
-        } catch (_err) {
-          // Keep animation loop alive
+        } catch (err) {
+          showErrorBanner(err && err.message ? err.message : "Loop error");
         } finally {
           window.requestAnimationFrame(gameLoop);
         }
