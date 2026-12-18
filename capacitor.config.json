@@ -3,6 +3,8 @@
   "appName": "Scrap Yard",
   "webDir": "www",
   "ios": {
-    "contentInset": "never"
+    "contentInset": "never",
+    "allowsInlineMediaPlayback": true,
+    "mediaPlaybackRequiresUserAction": false
   }
 }

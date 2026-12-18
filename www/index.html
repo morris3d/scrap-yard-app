@@ -725,8 +725,8 @@
       ];
 
       /* =========================================================================
-         2. MOBILE WEB AUDIO SFX (iOS Safari / Android WebView Unlock)
-         ========================================================================= */
+          2. MOBILE WEB AUDIO SFX (iOS Safari / Android WebView Unlock)
+          ========================================================================= */
       const SoundFX = {
         ctx: null,
         muted: false,
@@ -735,57 +735,12 @@
         lastSellTime: 0,
 
         ensureContext() {
-          try {
-            if (this.ctx) return this.ctx;
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (!AudioCtx) return null;
-            this.ctx = new AudioCtx();
-            return this.ctx;
-          } catch (_err) {
-            return null;
-          }
-        },
-
-        unlockAudio() {
-          try {
-            const ctx = this.ensureContext();
-            if (!ctx) return;
-
-            if (ctx.state === "suspended" || ctx.state === "interrupted") {
-              const p = ctx.resume();
-              if (p && typeof p.catch === "function") {
-                p.catch(function () {});
-              }
-            }
-
-            if (!this.unlocked) {
-              // 1) Tiny 1-sample silent buffer for iOS WebKit unlock
-              const buffer = ctx.createBuffer(1, 1, 22050);
-              const source = ctx.createBufferSource();
-              source.buffer = buffer;
-              source.connect(ctx.destination);
-              source.start(0);
-
-              // 2) Short 0.01s gain-0 oscillator to force hardware audio route open
-              const osc = ctx.createOscillator();
-              const gain = ctx.createGain();
-              gain.gain.setValueAtTime(0, ctx.currentTime);
-              osc.connect(gain);
-              gain.connect(ctx.destination);
-              osc.start(ctx.currentTime);
-              osc.stop(ctx.currentTime + 0.01);
-
-              this.unlocked = true;
-            }
-          } catch (_err) {
-            // Never crash the game loop on audio unlock failures
-          }
+          return this.ctx;
         },
 
         tone(freq, endFreq, duration, type, gainPeak, delaySec) {
-          if (this.muted) return;
+          if (this.muted || !audioUnlocked) return;
           try {
-            this.unlockAudio();
             const ctx = this.ctx;
             if (!ctx) return;
             if (ctx.state === "suspended" || ctx.state === "interrupted") {
@@ -888,7 +843,6 @@
         muteToggle(isUnmuted) {
           try {
             if (isUnmuted) {
-              this.unlockAudio();
               this.tone(660, 880, 0.12, "sine", 0.22, 0);
             }
           } catch (_err) {
@@ -897,17 +851,39 @@
         }
       };
 
-      try {
-        const unlockHandler = function () {
-          SoundFX.unlockAudio();
-        };
-        document.addEventListener("touchstart", unlockHandler, { passive: true, capture: true });
-        document.addEventListener("touchend", unlockHandler, { passive: true, capture: true });
-        document.addEventListener("pointerdown", unlockHandler, { passive: true, capture: true });
-        document.addEventListener("click", unlockHandler, { passive: true, capture: true });
-      } catch (_err) {
-        // Ignore listener binding errors
+      let audioUnlocked = false;
+      function unlockAudioOnce() {
+        if (audioUnlocked) return;
+
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new AudioCtx();
+          SoundFX.ctx = ctx;
+
+          ctx.resume();
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = 440;
+          gain.gain.value = 0.01;
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime);
+          osc.stop(ctx.currentTime + 0.1);
+
+          audioUnlocked = true;
+          document.removeEventListener('touchstart', unlockAudioOnce, true);
+          document.removeEventListener('pointerdown', unlockAudioOnce, true);
+          document.removeEventListener('click', unlockAudioOnce, true);
+        } catch (_err) {
+          // leave audioUnlocked=false, listeners stay attached for retry
+        }
       }
+
+      document.addEventListener('touchstart', unlockAudioOnce, { passive: true, capture: true });
+      document.addEventListener('pointerdown', unlockAudioOnce, { passive: true, capture: true });
+      document.addEventListener('click', unlockAudioOnce, { passive: true, capture: true });
 
       /* =========================================================================
          3. DECOUPLED SAVE MANAGER
